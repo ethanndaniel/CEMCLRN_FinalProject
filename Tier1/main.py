@@ -32,7 +32,8 @@ frame_no = 0
 
 print("Tumbler detection started. Press Q to quit.")
 
-
+#refs: https://www.geeksforgeeks.org/computer-vision/object-detection-with-yolo-and-opencv/
+#refs: https://universe.roboflow.com/pornsawan/water-bottle-pbnbm/fork
 while True:
     #load frame
     ret, frame = webcam.read()
