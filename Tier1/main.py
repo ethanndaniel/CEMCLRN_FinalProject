@@ -3,6 +3,11 @@ import mediapipe as mp #0.10.21 version since we'll use the solutions API
 from collections import defaultdict
 from ultralytics import YOLO
 
+import time
+from pathlib import Path
+
+from events import ContainerPresenceTracker, DrinkingEventTracker, EventLogger
+
 
 #detection settings
 MODEL_PATH = "yolo26s.pt" #yolo model path
@@ -25,229 +30,313 @@ holding_counter = 0
 BOTTLE_MOUTH_THRESHOLD = 0.10
 
 
-#load model and get class IDs
-model = YOLO(MODEL_PATH)
-class_ids = [i for i, n in model.names.items() if n in TARGET_CLASSES]
-
-#ref for setting up mediapipe:
-#https://www.geeksforgeeks.org/machine-learning/face-and-hand-landmarks-detection-using-python-mediapipe-opencv/
-mp_pose = mp.solutions.pose
-pose = mp_pose.Pose(min_detection_confidence=0.5, min_tracking_confidence=0.5)
-mp_draw = mp.solutions.drawing_utils
+#event settings (in seconds so they dont depend on fps)
+MIN_DRINK_SECONDS = 1.0     #drinking must last this long to count as a sip
+END_GRACE_SECONDS = 1.5     #drinking can drop for this long before the sip ends
+APPEAR_AFTER_SECONDS = 1.0  #bottle must be seen this long to count as present
+VANISH_AFTER_SECONDS = 5.0  #bottle must be gone this long to count as removed
+EVENTS_PATH = Path(__file__).resolve().parent / "data" / "drinking_events.json"
 
 
-#open webcam
-webcam = cv2.VideoCapture(0)
-webcam.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
-webcam.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
-if not webcam.isOpened():
-    print("Could not access webcam.")
-    raise SystemExit(1)
+def main():
+    global holding_counter
 
-#tracking data: detection hits and last seen info
-hits = defaultdict(int)
-last_seen = {}
-frame_no = 0
+    #load model and get class IDs
+    model = YOLO(MODEL_PATH)
+    class_ids = [i for i, n in model.names.items() if n in TARGET_CLASSES]
 
-print("Tumbler detection started. Press Q to quit.")
-
-#refs for setting up YOLO and prebuilt water bottle model:
-#https://www.geeksforgeeks.org/computer-vision/object-detection-with-yolo-and-opencv/
-#https://universe.roboflow.com/pornsawan/water-bottle-pbnbm/fork
-while True:
-    #load frame
-    ret, frame = webcam.read()
-    if not ret:
-        print("Could not read frame.")
-        break
-
-    frame_no += 1
-    h, w = frame.shape[:2]
-
-    #convert frame from bgr to rgb (mediapipe uses rgb, opencv uses bgr)
-    rgb_frame = cv2.cvtColor(frame,cv2.COLOR_BGR2RGB)
-
-    #detect and draw body landmarks
-    pose_results = pose.process(rgb_frame)
-
-    if pose_results.pose_landmarks:
-        mp_draw.draw_landmarks(frame, pose_results.pose_landmarks,mp_pose.POSE_CONNECTIONS)
+    #ref for setting up mediapipe:
+    #https://www.geeksforgeeks.org/machine-learning/face-and-hand-landmarks-detection-using-python-mediapipe-opencv/
+    mp_pose = mp.solutions.pose
+    pose = mp_pose.Pose(min_detection_confidence=0.5, min_tracking_confidence=0.5)
+    mp_draw = mp.solutions.drawing_utils
 
 
-    #initialize nose and wrist coordinates
-    nose_x = None
-    nose_y = None
+    #open webcam
+    webcam = cv2.VideoCapture(0)
+    webcam.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
+    webcam.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
+    if not webcam.isOpened():
+        print("Could not access webcam.")
+        raise SystemExit(1)
 
-    selected_wrist = None
-    wrist_x = None
-    wrist_y = None
+    #tracking data: detection hits and last seen info
+    hits = defaultdict(int)
+    last_seen = {}
+    frame_no = 0
 
-    #get landmark coordinates
-    #nose = approximate mouth position, left/right wrists = approximate hand position
-    if pose_results.pose_landmarks:
+    #events (sips + bottle presence) are saved to Tier1/data/drinking_events.json
+    logger = EventLogger(EVENTS_PATH)
+    drinking_tracker = DrinkingEventTracker(logger, MIN_DRINK_SECONDS, END_GRACE_SECONDS)
+    presence_tracker = ContainerPresenceTracker(logger, APPEAR_AFTER_SECONDS, VANISH_AFTER_SECONDS)
+    fps = 0.0
+    prev_time = None
+    last_event_text = ""
+    last_event_until = 0.0
 
-        landmarks = pose_results.pose_landmarks.landmark
+    #show + print an event when it gets saved
+    def announce(event):
+        nonlocal last_event_text, last_event_until
+        detail = f" {event['duration_s']}s" if "duration_s" in event else ""
+        last_event_text = f"LOGGED: {event['event_type']}{detail}"
+        last_event_until = time.time() + 3
+        print(f"[event] {event['timestamp']} {event['event_type']}{detail} ({event.get('container')})")
 
-        #get nose position
-        nose = landmarks[mp_pose.PoseLandmark.NOSE]
-        nose_x = int(nose.x * w)
-        nose_y = int(nose.y * h)
+    print("Tumbler detection started. Press Q to quit.")
 
-        #get wrist positions
-        left_wrist = landmarks[mp_pose.PoseLandmark.LEFT_WRIST]
-        right_wrist = landmarks[mp_pose.PoseLandmark.RIGHT_WRIST]
+    #the finally at the bottom saves an unfinished sip and closes the webcam when quitting
+    try:
+        #refs for setting up YOLO and prebuilt water bottle model:
+        #https://www.geeksforgeeks.org/computer-vision/object-detection-with-yolo-and-opencv/
+        #https://universe.roboflow.com/pornsawan/water-bottle-pbnbm/fork
+        while True:
+            #load frame
+            ret, frame = webcam.read()
+            if not ret:
+                print("Could not read frame.")
+                break
 
-        #initialize wrist
-        selected_wrist = None
-        wrist_name = "No wrist detected"
+            now = time.time()
+            frame_no += 1
+            h, w = frame.shape[:2]
 
-        #check left wrist visibility
-        if left_wrist.visibility > WRIST_VISIBILITY_THRESHOLD:
-            selected_wrist = left_wrist
-            wrist_name = "Left wrist"
+            #smoothed fps, to check if the laptop can keep up
+            if prev_time is not None and now > prev_time:
+                fps = 0.9 * fps + 0.1 * (1.0 / (now - prev_time)) if fps else 1.0 / (now - prev_time)
+            prev_time = now
 
-        #check right wrist visibility
-        if right_wrist.visibility > WRIST_VISIBILITY_THRESHOLD:
+            #convert frame from bgr to rgb (mediapipe uses rgb, opencv uses bgr)
+            rgb_frame = cv2.cvtColor(frame,cv2.COLOR_BGR2RGB)
 
-            #select right if left isnt visible
-            if selected_wrist is None:
-                selected_wrist = right_wrist
-                wrist_name = "Right wrist"
+            #detect and draw body landmarks
+            pose_results = pose.process(rgb_frame)
 
-        #get wrist coords
-        if selected_wrist is not None:
-            wrist_x = int(selected_wrist.x * w)
-            wrist_y = int(selected_wrist.y * h)
-
-        # display either left/right wrist
-        if selected_wrist is not None:
-
-            cv2.circle(frame, (wrist_x, wrist_y), 8, (0, 255, 255), -1)
-            cv2.putText(frame, wrist_name, (10, 120), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 255), 2)
-
-        else:
-            cv2.putText(frame, "No visible wrist", (10, 120), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 255), 2)
-
-
-    #flags for drinking action
-    holding_bottle = False
-    wrist_near_bottle = False
-    bottle_near_mouth = False
-
-    #track detected objects with the YOLO model
-    results = model.track(frame, conf=CONF, imgsz=IMGSZ, classes=class_ids, persist=True, verbose=False)
-
-    for box in results[0].boxes:
-
-        #get detection info
-        class_id = int(box.cls[0])
-        name = model.names[class_id]
-        conf = float(box.conf[0])
-
-        if conf < TARGET_CLASSES[name]:
-            continue
-
-        #get box coords
-        x1, y1, x2, y2 = map(int, box.xyxy[0])
-
-        #use tracking ID 
-        if box.id is not None:
-            tumbler_id = int(box.id[0])
-        else:
-            tumbler_id = -1
+            if pose_results.pose_landmarks:
+                mp_draw.draw_landmarks(frame, pose_results.pose_landmarks,mp_pose.POSE_CONNECTIONS)
 
 
-        # check if bottle is near nose
-        if nose_x is not None and nose_y is not None:
+            #initialize nose and wrist coordinates
+            nose_x = None
+            nose_y = None
 
-            #find nearest point on the box
-            closest_x = max(x1, min(nose_x, x2))
-            closest_y = max(y1, min(nose_y, y2))
+            selected_wrist = None
+            wrist_x = None
+            wrist_y = None
 
-            #get nose-to-bottle distance
-            mouth_distance = ((nose_x - closest_x) ** 2 + (nose_y - closest_y) ** 2) ** 0.5
+            #every visible wrist (left and right), used for the drinking check
+            wrist_points = []
 
-            # normalize distance
-            frame_diagonal = (w ** 2 + h ** 2) ** 0.5
-            normalized_mouth_distance = mouth_distance / frame_diagonal
+            #get landmark coordinates
+            #nose = approximate mouth position, left/right wrists = approximate hand position
+            if pose_results.pose_landmarks:
 
-            # check if bottle is near mouth
-            if normalized_mouth_distance < BOTTLE_MOUTH_THRESHOLD:
-                bottle_near_mouth = True
-        
+                landmarks = pose_results.pose_landmarks.landmark
 
-        #update holding counter
-        if wrist_near_bottle:
-            holding_counter += 1
-        else:
-            holding_counter = max(0, holding_counter - 1)
+                #get nose position
+                nose = landmarks[mp_pose.PoseLandmark.NOSE]
+                nose_x = int(nose.x * w)
+                nose_y = int(nose.y * h)
 
-        #holding after frame threshold
-        holding_bottle = holding_counter >= HOLDING_FRAMES_THRESHOLD
+                #get wrist positions
+                left_wrist = landmarks[mp_pose.PoseLandmark.LEFT_WRIST]
+                right_wrist = landmarks[mp_pose.PoseLandmark.RIGHT_WRIST]
+
+                #initialize wrist
+                selected_wrist = None
+                wrist_name = "No wrist detected"
+
+                #check left wrist visibility
+                if left_wrist.visibility > WRIST_VISIBILITY_THRESHOLD:
+                    selected_wrist = left_wrist
+                    wrist_name = "Left wrist"
+
+                #check right wrist visibility
+                if right_wrist.visibility > WRIST_VISIBILITY_THRESHOLD:
+
+                    #select right if left isnt visible
+                    if selected_wrist is None:
+                        selected_wrist = right_wrist
+                        wrist_name = "Right wrist"
+
+                #get wrist coords
+                if selected_wrist is not None:
+                    wrist_x = int(selected_wrist.x * w)
+                    wrist_y = int(selected_wrist.y * h)
+
+                #keep both wrists for the drinking check, so drinking with the right hand works even if the left wrist is visible
+                for wrist in (left_wrist, right_wrist):
+                    if wrist.visibility > WRIST_VISIBILITY_THRESHOLD:
+                        wrist_points.append((int(wrist.x * w), int(wrist.y * h)))
+
+                # display either left/right wrist
+                if selected_wrist is not None:
+
+                    cv2.circle(frame, (wrist_x, wrist_y), 8, (0, 255, 255), -1)
+                    cv2.putText(frame, wrist_name, (10, 120), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 255), 2)
+
+                else:
+                    cv2.putText(frame, "No visible wrist", (10, 120), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 255), 2)
 
 
-        #detect then display drinking position
-        drinking_position = (holding_bottle and bottle_near_mouth)
+            #flags for drinking action
+            holding_bottle = False
+            wrist_near_bottle = False
+            bottle_near_mouth = False
 
-        if drinking_position:
-            cv2.putText(frame, "DRINKING ACTION", (10, 200), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 0), 2)
+            #info of the container near the wrist / best confirmed container, saved in the events
+            held_info = None
+            best_info = None
 
-        else:
-            cv2.putText(frame, "NOT DRINKING", (10, 200), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 255), 2)
+            #track detected objects with the YOLO model
+            results = model.track(frame, conf=CONF, imgsz=IMGSZ, classes=class_ids, persist=True, verbose=False)
 
-    ###DRINKING ACTION DETECTION###
+            for box in results[0].boxes:
 
-        if selected_wrist is not None:
+                #get detection info
+                class_id = int(box.cls[0])
+                name = model.names[class_id]
+                conf = float(box.conf[0])
 
-            # find nearest point on box
-            closest_x = max(x1, min(wrist_x, x2))
-            closest_y = max(y1, min(wrist_y, y2))
+                if conf < TARGET_CLASSES[name]:
+                    continue
 
-            #get wrist-to-bottle distance
-            wrist_distance = ((wrist_x - closest_x) ** 2 + (wrist_y - closest_y) ** 2 ) ** 0.5
+                #get box coords
+                x1, y1, x2, y2 = map(int, box.xyxy[0])
 
-            #normalize distance
-            frame_diagonal = (w ** 2 + h ** 2) ** 0.5
-            normalized_wrist_distance = wrist_distance / frame_diagonal
-
-            #check if wrist is near bottle
-            if normalized_wrist_distance < WRIST_BOTTLE_THRESHOLD:
-                wrist_near_bottle = True
-
-
-        #update tracking info
-        hits[tumbler_id] += 1
-        last_seen[tumbler_id] = (frame_no, (x1, y1, x2, y2), f"tumbler ({name}) {conf:.2f}")
+                #use tracking ID 
+                if box.id is not None:
+                    tumbler_id = int(box.id[0])
+                else:
+                    tumbler_id = -1
 
 
-        # display if bottle is being held
-        if holding_bottle:
-            cv2.putText(frame, "BOTTLE: NEAR WRIST", (10, 160), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 0), 2)
+                # check if bottle is near nose
+                if nose_x is not None and nose_y is not None:
 
-        else:
-            cv2.putText(frame, "BOTTLE: NOT HELD", (10, 160), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 255), 2)
+                    #find nearest point on the box
+                    closest_x = max(x1, min(nose_x, x2))
+                    closest_y = max(y1, min(nose_y, y2))
 
-    #draw detections on the frame
-    for tumbler_id, (seen, (x1, y1, x2, y2), label) in list(last_seen.items()):
+                    #get nose-to-bottle distance
+                    mouth_distance = ((nose_x - closest_x) ** 2 + (nose_y - closest_y) ** 2) ** 0.5
 
-    
-        if frame_no - seen > MAX_MISSES:
+                    # normalize distance
+                    frame_diagonal = (w ** 2 + h ** 2) ** 0.5
+                    normalized_mouth_distance = mouth_distance / frame_diagonal
 
-            del last_seen[tumbler_id]
-            hits.pop(tumbler_id, None)
-            continue
+                    # check if bottle is near mouth
+                    if normalized_mouth_distance < BOTTLE_MOUTH_THRESHOLD:
+                        bottle_near_mouth = True
+                
 
-        if hits[tumbler_id] >= MIN_HITS:
+                ###DRINKING ACTION DETECTION###
 
-            cv2.rectangle(frame, (x1, y1), (x2, y2), (0, 255, 0), 2)
-            cv2.putText(frame, f"#{tumbler_id} {label}", (x1, max(y1 - 10, 15)),
-                        cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 0), 2)
+                #check every visible wrist (the holding counter is updated after this loop, once per frame)
+                for wrist_x, wrist_y in wrist_points:
 
-    #exit with "Q" key
-    cv2.imshow("Water Hydration Tracker", frame)
-    if cv2.waitKey(1) & 0xFF == ord("q"):
-        break
+                    # find nearest point on box
+                    closest_x = max(x1, min(wrist_x, x2))
+                    closest_y = max(y1, min(wrist_y, y2))
 
-#close webcam and windows
-webcam.release()
-cv2.destroyAllWindows()
+                    #get wrist-to-bottle distance
+                    wrist_distance = ((wrist_x - closest_x) ** 2 + (wrist_y - closest_y) ** 2 ) ** 0.5
+
+                    #normalize distance
+                    frame_diagonal = (w ** 2 + h ** 2) ** 0.5
+                    normalized_wrist_distance = wrist_distance / frame_diagonal
+
+                    #check if wrist is near bottle
+                    if normalized_wrist_distance < WRIST_BOTTLE_THRESHOLD:
+                        wrist_near_bottle = True
+                        if held_info is None or conf > held_info["conf"]:
+                            held_info = {"name": name, "track_id": tumbler_id, "conf": conf}
+
+
+                #update tracking info
+                hits[tumbler_id] += 1
+                last_seen[tumbler_id] = (frame_no, (x1, y1, x2, y2), f"tumbler ({name}) {conf:.2f}")
+
+                #best container seen for MIN_HITS frames, used for the presence events
+                if hits[tumbler_id] >= MIN_HITS and (best_info is None or conf > best_info["conf"]):
+                    best_info = {"name": name, "track_id": tumbler_id, "conf": conf}
+
+
+            #update holding counter
+            if wrist_near_bottle:
+                holding_counter += 1
+            else:
+                holding_counter = max(0, holding_counter - 1)
+
+            #cap the counter, otherwise holding stays on after the wrist leaves for as long as the bottle was held
+            holding_counter = min(holding_counter, HOLDING_FRAMES_THRESHOLD * 2)
+
+            #holding after frame threshold
+            holding_bottle = holding_counter >= HOLDING_FRAMES_THRESHOLD
+
+
+            #detect then display drinking position
+            drinking_position = (holding_bottle and bottle_near_mouth)
+
+            if drinking_position:
+                cv2.putText(frame, "DRINKING ACTION", (10, 200), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 0), 2)
+
+            else:
+                cv2.putText(frame, "NOT DRINKING", (10, 200), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 255), 2)
+
+
+            # display if bottle is being held
+            if holding_bottle:
+                cv2.putText(frame, "BOTTLE: NEAR WRIST", (10, 160), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 0), 2)
+
+            else:
+                cv2.putText(frame, "BOTTLE: NOT HELD", (10, 160), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 255), 2)
+
+
+            #turn the drinking flag and bottle presence into events (saved to the json file)
+            for event in drinking_tracker.update(now, drinking_position, held_info if drinking_position else None):
+                announce(event)
+            for event in presence_tracker.update(now, best_info):
+                announce(event)
+
+            #draw detections on the frame
+            for tumbler_id, (seen, (x1, y1, x2, y2), label) in list(last_seen.items()):
+
+            
+                if frame_no - seen > MAX_MISSES:
+
+                    del last_seen[tumbler_id]
+                    hits.pop(tumbler_id, None)
+                    continue
+
+                if hits[tumbler_id] >= MIN_HITS:
+
+                    cv2.rectangle(frame, (x1, y1), (x2, y2), (0, 255, 0), 2)
+                    cv2.putText(frame, f"#{tumbler_id} {label}", (x1, max(y1 - 10, 15)),
+                                cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 0), 2)
+
+            #fps, sip state and last saved event
+            cv2.putText(frame, f"FPS: {fps:.1f}", (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 0), 2)
+            cv2.putText(frame, f"Sip: {drinking_tracker.state} ({drinking_tracker.elapsed:.1f}s)  Events: {logger.count}",
+                        (10, 240), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2)
+            if time.time() < last_event_until:
+                cv2.putText(frame, last_event_text, (10, 270), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 200, 255), 2)
+
+            #exit with "Q" key
+            cv2.imshow("Water Hydration Tracker", frame)
+            if cv2.waitKey(1) & 0xFF == ord("q"):
+                break
+
+    finally:
+        #save a sip that was still going when quitting
+        event = drinking_tracker.flush()
+        if event:
+            announce(event)
+
+        #close webcam and windows
+        webcam.release()
+        pose.close()
+        cv2.destroyAllWindows()
+
+
+if __name__ == "__main__":
+    main()
