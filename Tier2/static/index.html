@@ -1,0 +1,90 @@
+<!-- html design dashboard -->
+
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Water Hydration Tracker</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path d="M12 2.5c3.4 4.3 6 7.3 6 10.6a6 6 0 0 1-12 0c0-3.3 2.6-6.3 6-10.6z" fill="currentColor"/></svg>
+      <span>Water Hydration Tracker</span>
+    </div>
+    <div class="conn" id="conn"><span class="dot"></span><span id="connText">connecting…</span></div>
+  </header>
+
+  <main>
+    <!-- study session -->
+    <section class="card session" id="sessionCard">
+      <div>
+        <p class="eyebrow">Study Session</p>
+        <div class="timer" id="timer">00:00:00</div>
+        <p class="muted" id="sessionHint">Start a session.</p>
+      </div>
+      <button class="btn primary" id="sessionBtn">Start studying</button>
+    </section>
+
+    <section class="grid">
+      <!-- sips today -->
+      <div class="card ring-card">
+        <p class="eyebrow">Sips Today</p>
+        <div class="ring">
+          <svg viewBox="0 0 120 120">
+            <circle class="track" cx="60" cy="60" r="52"/>
+            <circle class="bar" id="ringBar" cx="60" cy="60" r="52"/>
+          </svg>
+          <div class="ring-label">
+            <div class="big" id="pct">0%</div>
+            <div class="muted small" id="goalText">0 / 12 sips</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- reminder model -->
+      <div class="card ml">
+        <p class="eyebrow">Reminder Model</p>
+        <div class="ml-count" id="trainText">0 / 30 sips needed to train</div>
+        <div class="progress" aria-hidden="true"><div id="trainBar"></div></div>
+        <button class="btn primary" id="trainBtn">Retrain model</button>
+
+        <div class="results hidden" id="trainResult">
+          <div><span class="k">Predicted time until next sip</span><span class="v" id="resUntil">—</span></div>
+          <div><span class="k">Average gap between sips</span><span class="v" id="resAvg">—</span></div>
+        </div>
+        <p class="muted small hidden" id="trainMsg"></p>
+      </div>
+    </section>
+
+    <section class="card">
+      <p class="eyebrow">Recent camera events</p>
+      <ul class="events" id="events"><li class="muted">No events yet.</li></ul>
+    </section>
+
+    <!-- testing tools -->
+    <section class="card demo">
+      <p class="eyebrow">TESTING CONTROLS</p>
+      <div class="row">
+        <button class="btn" id="simBtn">Add 1 sip</button>
+        <button class="btn" id="autoBtn">Add 5 sips</button>
+        <button class="btn" id="seedBtn">Load preloaded data</button>
+        <button class="btn" id="remindBtn">Simulate reminder pop-up</button>
+        <button class="btn ghost" id="resetBtn">Clear testing data</button>
+      </div>
+    </section>
+  </main>
+
+  <!-- reminder pop-up -->
+  <dialog class="reminder" id="reminderDialog" aria-labelledby="dialogTitle">
+    <h2 id="dialogTitle">Time to drink water</h2>
+    <p id="dialogText"></p>
+    <form method="dialog"><button class="btn primary" id="dialogOk">Got it</button></form>
+  </dialog>
+
+  <footer>Camera-Based Water Hydration Tracker · CEMCLRN Group 2 Section S03</footer>
+  <script src="/app.js"></script>
+</body>
+</html>

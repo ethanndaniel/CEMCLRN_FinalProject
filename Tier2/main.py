@@ -39,3 +39,11 @@ def model_info():
 @app.get("/reminder/{device_id}")
 def get_reminder(device_id: str):
     return reminder.check_reminder(device_id)
+
+
+# use FastAPI app for dashboard
+from fastapi.staticfiles import StaticFiles
+from dashboard_api import router as dashboard_router
+
+app.include_router(dashboard_router)
+app.mount("/", StaticFiles(directory="static", html=True), name="static")

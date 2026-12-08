@@ -1,0 +1,137 @@
+/* css design dashboard */
+
+:root {
+  --bg: #f3f8fb;
+  --card: #ffffff;
+  --ink: #12303f;
+  --muted: #647d8a;
+  --line: #dfeaf0;
+  --water: #1f9bd7;
+  --water-dark: #0f6f9e;
+  --water-soft: #e3f3fb;
+  --warn: #f08a24;
+  --good: #1fa97a;
+  --radius: 16px;
+}
+
+
+/* 1. dark mode */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0d1a22; --card: #14252f; --ink: #e6f2f8; --muted: #8aa4b2;
+    --line: #223b49; --water: #3db3ea; --water-dark: #7cd0f5; --water-soft: #173646;
+  }
+}
+
+
+/* 2. base styles */
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--bg); color: var(--ink);
+  font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+.hidden { display: none !important; }
+.muted { color: var(--muted); }
+.small { font-size: 13px; }
+
+
+/* 3. layout */
+.top {
+  display: flex; justify-content: space-between; align-items: center;
+  max-width: 980px; margin: 0 auto; padding: 18px 16px 6px;
+}
+.brand { display: flex; gap: 8px; align-items: center; font-weight: 700; font-size: 20px; color: var(--water-dark); }
+.conn { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--muted); }
+.dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
+.conn.ok .dot { background: var(--good); box-shadow: 0 0 0 4px rgba(31,169,122,.18); }
+.conn.bad .dot { background: var(--warn); }
+
+main { max-width: 980px; margin: 0 auto; padding: 8px 16px 40px; display: grid; gap: 16px; }
+.card {
+  background: var(--card); border: 1px solid var(--line);
+  border-radius: var(--radius); padding: 18px 20px;
+}
+.eyebrow { margin: 0 0 8px; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+
+
+/* 4. buttons */
+.btn {
+  border: 1px solid var(--line); background: var(--card); color: var(--ink);
+  padding: 10px 16px; border-radius: 10px; font: inherit; font-weight: 600; cursor: pointer;
+}
+.btn:hover { border-color: var(--water); }
+.btn.primary { background: var(--water); border-color: var(--water); color: #fff; padding: 12px 22px; }
+.btn.primary:hover { background: var(--water-dark); }
+.btn.primary.stop { background: #c2503b; border-color: #c2503b; }
+.btn.ghost { background: transparent; }
+.btn:disabled { opacity: .5; cursor: default; }
+
+
+/* 5. study session */
+.session { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
+.session.active { border-color: var(--water); background: linear-gradient(135deg, var(--card), var(--water-soft)); }
+.timer { font-size: 44px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: .02em; }
+.session p { margin: 4px 0 0; }
+
+.grid { display: grid; gap: 16px; grid-template-columns: 1fr 1fr; }
+
+
+/* 6. sips stats */
+.ring-card { text-align: center; }
+.ring { position: relative; width: 190px; height: 190px; margin: 6px auto 0; }
+.ring svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+.ring circle { fill: none; stroke-width: 10; }
+.ring .track { stroke: var(--water-soft); }
+.ring .bar {
+  stroke: var(--water); stroke-linecap: round;
+  stroke-dasharray: 326.7; stroke-dashoffset: 326.7;
+  transition: stroke-dashoffset .8s ease;
+}
+.ring-label { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; }
+.ring-label .big { font-size: 38px; font-weight: 700; }
+
+
+/* 7. reminder model */
+.ml { display: flex; flex-direction: column; gap: 12px; }
+.ml-count { font-size: 22px; font-weight: 700; }
+.progress { height: 8px; background: var(--water-soft); border-radius: 99px; overflow: hidden; }
+.progress > div { height: 100%; width: 0; background: var(--water); border-radius: 99px; transition: width .6s ease; }
+.ml .btn { align-self: flex-start; }
+.results { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding-top: 6px; border-top: 1px solid var(--line); }
+.results .k { display: block; font-size: 12px; color: var(--muted); }
+.results .v { display: block; font-size: 24px; font-weight: 700; }
+.ml p { margin: 0; }
+
+
+/* 8. events */
+.events { list-style: none; margin: 0; padding: 0; }
+.events li { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--line); }
+.events li:last-child { border-bottom: 0; }
+.tag { font-size: 12px; padding: 2px 8px; border-radius: 99px; background: var(--water-soft); color: var(--water-dark); white-space: nowrap; }
+
+
+/* 9. testing */
+.row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+.demo p { margin: 0; }
+
+
+/* 10. reminder pop-up */
+dialog.reminder {
+  border: 1px solid var(--warn); border-radius: var(--radius);
+  background: var(--card); color: var(--ink);
+  padding: 26px 28px; width: min(380px, calc(100vw - 32px)); text-align: center;
+  box-shadow: 0 20px 60px rgba(0,0,0,.28);
+}
+dialog.reminder[open] { animation: pop .25s ease; }
+dialog.reminder::backdrop { background: rgba(10,30,45,.5); backdrop-filter: blur(2px); }
+dialog.reminder .drop { font-size: 42px; line-height: 1; }
+dialog.reminder h2 { margin: 10px 0 6px; font-size: 22px; }
+dialog.reminder p { margin: 0 0 18px; color: var(--muted); }
+@keyframes pop { from { transform: scale(.94); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+
+footer { text-align: center; color: var(--muted); font-size: 12px; padding: 0 16px 28px; }
+
+@media (max-width: 760px) {
+  .grid { grid-template-columns: 1fr; }
+  .timer { font-size: 36px; }
+}

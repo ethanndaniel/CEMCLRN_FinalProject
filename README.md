@@ -16,6 +16,5 @@ Proper hydration is an essential need especially to students who study and work 
 **PROJECT SETUP**
 1. pull repo: https://github.com/ethanndaniel/CEMCLRN_FinalProject.git
 2. open terminal and type: python Tier1/main.py to run
-
-3. WIP: run uvicorn main:app --reload in tier2/main.py
-4. access http://127.0.0.1:8000 for FastAPI testing
+3. run uvicorn main:app --reload in tier2/main.py
+4. access http://127.0.0.1:8000 for deployment
