@@ -6,6 +6,7 @@ import os
 import socket
 import time
 import uuid
+import requests
 from datetime import datetime
 from pathlib import Path
 
@@ -16,6 +17,14 @@ DEVICE_ID = os.environ.get("HYDRATION_DEVICE_ID", socket.gethostname())
 def iso(ts):
     return datetime.fromtimestamp(ts).astimezone().isoformat(timespec="milliseconds")
 
+# push events to cloud
+def push_to_cloud(events, url="http://localhost:8000/events"):
+    try:
+        requests.post(url, json=events, timeout=5).raise_for_status()
+        return True
+    except requests.RequestException as e:
+        print(f"[events] upload failed, will retry {e}")
+        return False
 
 #saves event records to a json file (a list of events)
 class EventLogger:
