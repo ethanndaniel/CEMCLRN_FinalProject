@@ -1,7 +1,7 @@
 import pickle 
 from datetime import datetime
 import database
-from statistics import drink_history
+from analytics import drink_history
 
 DEFAULT_GAP_MIN = 60 
 

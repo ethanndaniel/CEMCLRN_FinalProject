@@ -2,7 +2,7 @@ from typing import List, Optional
 from fastapi import FastAPI
 from pydantic import BaseModel
 import database, reminder
-from statistics import drink_history
+from analytics import drink_history
 
 app = FastAPI()
 
@@ -13,7 +13,7 @@ class Drink_Event(BaseModel):
     device_id: str
     timestamp: str
     end_time: Optional[str] = None
-    duration: Optional[float] = None
+    duration_s: Optional[float] = None
     container: Optional[str] = None
     track_id: Optional[int] = None
     confidence: Optional[float] = None

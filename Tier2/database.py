@@ -32,7 +32,7 @@ def init_db():
             created_at REAL,
             n_events INTEGER,
             metrics TEXT,
-            is_active INTEGER DEFAULT,
+            is_active INTEGER DEFAULT 0,
             blob BLOB
         );
         """)
@@ -51,7 +51,7 @@ def get_events(device_id=None, event_type=None):
     if device_id: q += " AND device_id=?"; args.append(device_id)
     if event_type: q += " AND event_type=?"; args.append(event_type)
     with connect() as c:
-        return [dict(r) for r in c.execute(q + "ORDER BY timestamp", args)]
+        return [dict(r) for r in c.execute(q + " ORDER BY timestamp", args)]
 # Function to save the model
 def save_model(blob, metrics_json, n_events):
     with connect() as c:
@@ -64,3 +64,5 @@ def load_active_model():
     with connect() as c:
         row = c.execute("SELECT * FROM models WHERE is_active=1 ORDER BY version DESC LIMIT 1").fetchone()
         return dict(row) if row else None
+
+init_db()
