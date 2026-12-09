@@ -3,9 +3,11 @@ import mediapipe as mp #0.10.21 version since we'll use the solutions API
 from collections import defaultdict
 from ultralytics import YOLO
 
+import os
 import time
 from pathlib import Path
 
+from cloud_sync import CloudSyncer
 from events import ContainerPresenceTracker, DrinkingEventTracker, EventLogger
 
 
@@ -36,6 +38,11 @@ END_GRACE_SECONDS = 1.5     #drinking can drop for this long before the sip ends
 APPEAR_AFTER_SECONDS = 1.0  #bottle must be seen this long to count as present
 VANISH_AFTER_SECONDS = 5.0  #bottle must be gone this long to count as removed
 EVENTS_PATH = Path(__file__).resolve().parent / "data" / "drinking_events.json"
+
+#cloud sync settings (set HYDRATION_CLOUD_URL to the deployed tier 2 address, HYDRATION_API_KEY if tier 2 uses API_KEY)
+CLOUD_URL = os.environ.get("HYDRATION_CLOUD_URL", "http://127.0.0.1:8000")
+CLOUD_API_KEY = os.environ.get("HYDRATION_API_KEY")
+SYNC_INTERVAL_SECONDS = 10  #how often unsent events are retried
 
 
 def main():
@@ -69,6 +76,11 @@ def main():
     logger = EventLogger(EVENTS_PATH)
     drinking_tracker = DrinkingEventTracker(logger, MIN_DRINK_SECONDS, END_GRACE_SECONDS)
     presence_tracker = ContainerPresenceTracker(logger, APPEAR_AFTER_SECONDS, VANISH_AFTER_SECONDS)
+
+    #uploads unsynced events to tier 2 in the background (keeps retrying while offline)
+    syncer = CloudSyncer(logger, CLOUD_URL.rstrip("/") + "/events", CLOUD_API_KEY, SYNC_INTERVAL_SECONDS)
+    syncer.start()
+
     fps = 0.0
     prev_time = None
     last_event_text = ""
@@ -81,6 +93,7 @@ def main():
         last_event_text = f"LOGGED: {event['event_type']}{detail}"
         last_event_until = time.time() + 3
         print(f"[event] {event['timestamp']} {event['event_type']}{detail} ({event.get('container')})")
+        syncer.wake.set()  #upload the new event right away
 
     print("Tumbler detection started. Press Q to quit.")
 
@@ -331,6 +344,9 @@ def main():
         event = drinking_tracker.flush()
         if event:
             announce(event)
+
+        #last upload attempt before closing
+        syncer.stop()
 
         #close webcam and windows
         webcam.release()

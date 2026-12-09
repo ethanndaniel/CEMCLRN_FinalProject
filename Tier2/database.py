@@ -1,7 +1,8 @@
-import sqlite3, time
+import os, sqlite3, time
 from pathlib import Path
 
-DB_PATH = Path(__file__).resolve().parent / "data" / "tier2.db"
+#DB_PATH env var lets the cloud host point the database to a persistent disk
+DB_PATH = Path(os.getenv("DB_PATH", Path(__file__).resolve().parent / "data" / "tier2.db"))
 
 def connect():
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)

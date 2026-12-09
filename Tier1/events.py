@@ -4,6 +4,7 @@
 import json
 import os
 import socket
+import threading
 import time
 import uuid
 import requests
@@ -32,6 +33,7 @@ class EventLogger:
         self.path = Path(path)
         self.device_id = device_id
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.lock = threading.RLock()  #main loop and the cloud sync thread both use the events list
         self.events = self.load()
 
     def load(self):
@@ -64,9 +66,24 @@ class EventLogger:
             "timestamp": iso(timestamp),
             **fields,
         }
-        self.events.append(event)
-        self.save()
+        with self.lock:
+            self.events.append(event)
+            self.save()
         return event
+
+    #events not uploaded to the cloud yet (events without a synced key count as pending)
+    def pending(self, limit=100):
+        with self.lock:
+            return [dict(e) for e in self.events if not e.get("synced")][:limit]
+
+    #flag events as uploaded so they are not sent again
+    def mark_synced(self, event_ids):
+        ids = set(event_ids)
+        with self.lock:
+            for e in self.events:
+                if e["event_id"] in ids:
+                    e["synced"] = True
+            self.save()
 
     @property
     def count(self):
