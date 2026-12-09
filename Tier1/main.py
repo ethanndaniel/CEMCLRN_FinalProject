@@ -40,7 +40,7 @@ VANISH_AFTER_SECONDS = 5.0  #bottle must be gone this long to count as removed
 EVENTS_PATH = Path(__file__).resolve().parent / "data" / "drinking_events.json"
 
 #cloud sync settings (set HYDRATION_CLOUD_URL to the deployed tier 2 address, HYDRATION_API_KEY if tier 2 uses API_KEY)
-CLOUD_URL = os.environ.get("HYDRATION_CLOUD_URL", "http://127.0.0.1:8000")
+CLOUD_URL = os.environ.get("HYDRATION_CLOUD_URL", "https://cemclrn-finalproject.onrender.com/")
 CLOUD_API_KEY = os.environ.get("HYDRATION_API_KEY")
 SYNC_INTERVAL_SECONDS = 10  #how often unsent events are retried
 

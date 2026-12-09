@@ -1,0 +1,14 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Run Tier1",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/Tier1/main.py",
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "env": { "HYDRATION_CLOUD_URL": "https://cemclrn-finalproject.onrender.com/" }
+    }
+  ]
+}
