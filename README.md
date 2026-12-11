@@ -15,5 +15,11 @@ Proper hydration is an essential need especially to students who study and work 
 
 **PROJECT SETUP**
 1. pull repo: https://github.com/ethanndaniel/CEMCLRN_FinalProject.git
-2. open terminal and type: python Tier1/main.py
-5. deployed website using Render: https://cemclrn-finalproject.onrender.com/
+2. install packages (Python 3.12): pip install -r Tier1/requirements.txt
+3. open terminal and type: python Tier1/main.py
+4. deployed website using Render: https://cemclrn-finalproject.onrender.com/
+
+
+**TESTS**
+
+python Tier1/test_yolo.py
